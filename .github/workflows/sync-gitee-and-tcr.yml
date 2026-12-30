@@ -4,21 +4,34 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 jobs:
   mirror-gitee:
     runs-on: ubuntu-latest
-    if: ${{ secrets.GITEE_SSH_KEY != '' }}
     steps:
+      - name: Check Gitee mirror secret
+        id: check
+        env:
+          GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
+        run: |
+          if [ -n "$GITEE_SSH_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "GITEE_SSH_KEY not configured; skipping CI Gitee push (synced via dual-remote git push)."
+          fi
       - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
         with:
           fetch-depth: 0
       - name: Push mirror to Gitee (catqos/catq-community-connectors)
+        if: steps.check.outputs.enabled == 'true'
         env:
           GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
-          echo "$GITEE_SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan gitee.com >> ~/.ssh/known_hosts
           git remote add gitee git@gitee.com:catqos/catq-community-connectors.git || true
@@ -27,6 +40,7 @@ jobs:
   build-and-push-images:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         sidecar: [petkit, ezviz, xiaomi]
     permissions:
@@ -41,16 +55,32 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Login to Tencent Cloud TCR (if configured)
-        if: ${{ secrets.TCR_USERNAME != '' }}
+      - name: Resolve image tags and Tencent Cloud TCR state
+        id: meta
+        env:
+          TCR_USERNAME: ${{ secrets.TCR_USERNAME }}
+          TCR_PASSWORD: ${{ secrets.TCR_PASSWORD }}
+        run: |
+          lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          if [ -n "$TCR_USERNAME" ] && [ -n "$TCR_PASSWORD" ]; then
+            echo "tcr_enabled=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "tags<<EOF"
+              echo "ghcr.io/${lc}/sidecar-${{ matrix.sidecar }}:latest"
+              echo "ccr.ccs.tencentyun.com/catqos/sidecar-${{ matrix.sidecar }}:latest"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "tcr_enabled=false" >> "$GITHUB_OUTPUT"
+            echo "tags=ghcr.io/${lc}/sidecar-${{ matrix.sidecar }}:latest" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Login to Tencent Cloud TCR
+        if: steps.meta.outputs.tcr_enabled == 'true'
         uses: docker/login-action@v3
         with:
           registry: ccr.ccs.tencentyun.com
           username: ${{ secrets.TCR_USERNAME }}
           password: ${{ secrets.TCR_PASSWORD }}
-      - name: Normalize GHCR owner to lowercase
-        id: owner
-        run: echo "lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
       - name: Build and push amd64 + arm64 sidecar-${{ matrix.sidecar }}
         uses: docker/build-push-action@v6
         with:
@@ -60,6 +90,4 @@ jobs:
             PIP_INDEX_URL=https://pypi.org/simple
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ghcr.io/${{ steps.owner.outputs.lc }}/sidecar-${{ matrix.sidecar }}:latest
-            ${{ secrets.TCR_USERNAME != '' && format('ccr.ccs.tencentyun.com/catqos/sidecar-{0}:latest', matrix.sidecar) || '' }}
+          tags: ${{ steps.meta.outputs.tags }}

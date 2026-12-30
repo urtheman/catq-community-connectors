@@ -1,5 +1,7 @@
 # MIT Open-Source standalone EZVIZ Sidecar Connector v1 (`cathub-sidecar-ezviz`)
 FROM python:3.12-slim
+LABEL org.opencontainers.image.source="https://github.com/urtheman/catq-community-connectors" \
+      org.opencontainers.image.licenses="MIT"
 
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PYTHONUNBUFFERED=1 \

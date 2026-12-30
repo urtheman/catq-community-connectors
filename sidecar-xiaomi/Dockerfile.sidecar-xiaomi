@@ -1,5 +1,7 @@
 # MIT Open-Source standalone Xiaomi Local LAN Sidecar Connector v1 (`cathub-sidecar-xiaomi`)
 FROM python:3.12-slim
+LABEL org.opencontainers.image.source="https://github.com/urtheman/catq-community-connectors" \
+      org.opencontainers.image.licenses="MIT"
 
 ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 ENV PYTHONUNBUFFERED=1 \
@@ -9,7 +11,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY requirements-sidecar-xiaomi.txt .
-RUN pip install --no-cache-dir --prefer-binary -i "${PIP_INDEX_URL}" -r requirements-sidecar-xiaomi.txt
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && pip install --no-cache-dir --prefer-binary -i "${PIP_INDEX_URL}" -r requirements-sidecar-xiaomi.txt \
+    && apt-get purge -y --auto-remove gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY . /app
 
