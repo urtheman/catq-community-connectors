@@ -6,9 +6,14 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+concurrency:
+  group: connectors-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   mirror-gitee:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check Gitee mirror secret
         id: check
@@ -39,6 +44,7 @@ jobs:
 
   build-and-push-images:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -55,33 +61,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Resolve image tags and Tencent Cloud TCR state
+      - name: Resolve image owner and Tencent Cloud TCR state
         id: meta
         env:
           TCR_USERNAME: ${{ secrets.TCR_USERNAME }}
           TCR_PASSWORD: ${{ secrets.TCR_PASSWORD }}
         run: |
           lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          echo "lc=${lc}" >> "$GITHUB_OUTPUT"
           if [ -n "$TCR_USERNAME" ] && [ -n "$TCR_PASSWORD" ]; then
             echo "tcr_enabled=true" >> "$GITHUB_OUTPUT"
-            {
-              echo "tags<<EOF"
-              echo "ghcr.io/${lc}/sidecar-${{ matrix.sidecar }}:latest"
-              echo "ccr.ccs.tencentyun.com/catqos/sidecar-${{ matrix.sidecar }}:latest"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
           else
             echo "tcr_enabled=false" >> "$GITHUB_OUTPUT"
-            echo "tags=ghcr.io/${lc}/sidecar-${{ matrix.sidecar }}:latest" >> "$GITHUB_OUTPUT"
           fi
-      - name: Login to Tencent Cloud TCR
-        if: steps.meta.outputs.tcr_enabled == 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ccr.ccs.tencentyun.com
-          username: ${{ secrets.TCR_USERNAME }}
-          password: ${{ secrets.TCR_PASSWORD }}
-      - name: Build and push amd64 + arm64 sidecar-${{ matrix.sidecar }}
+      - name: Build and push amd64 + arm64 sidecar-${{ matrix.sidecar }} to GHCR (Docker v2s2)
         uses: docker/build-push-action@v6
         with:
           context: ./sidecar-${{ matrix.sidecar }}
@@ -89,5 +82,25 @@ jobs:
           build-args: |
             PIP_INDEX_URL=https://pypi.org/simple
           platforms: linux/amd64,linux/arm64
+          provenance: false
+          sbom: false
+          oci-mediatypes: false
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ghcr.io/${{ steps.meta.outputs.lc }}/sidecar-${{ matrix.sidecar }}:latest
+          cache-from: type=registry,ref=ghcr.io/${{ steps.meta.outputs.lc }}/sidecar-${{ matrix.sidecar }}:latest
+      - name: Mirror multi-arch v2s2 image to Tencent Cloud TCR via skopeo
+        if: steps.meta.outputs.tcr_enabled == 'true'
+        env:
+          GHCR_ACTOR: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TCR_USERNAME: ${{ secrets.TCR_USERNAME }}
+          TCR_PASSWORD: ${{ secrets.TCR_PASSWORD }}
+        run: |
+          if ! command -v skopeo >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          skopeo copy --all --format v2s2 --retry-times 5 \
+            --src-creds "${GHCR_ACTOR}:${GHCR_TOKEN}" \
+            --dest-creds "${TCR_USERNAME}:${TCR_PASSWORD}" \
+            "docker://ghcr.io/${{ steps.meta.outputs.lc }}/sidecar-${{ matrix.sidecar }}:latest" \
+            "docker://ccr.ccs.tencentyun.com/catqos/sidecar-${{ matrix.sidecar }}:latest"
