@@ -1,0 +1,17 @@
+# MIT Open-Source standalone Xiaomi Local LAN Sidecar Connector v1 (`cathub-sidecar-xiaomi`)
+FROM python:3.12-slim
+
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    XIAOMI_SIDECAR_HOST=127.0.0.1 \
+    XIAOMI_SIDECAR_PORT=18197
+
+WORKDIR /app
+COPY requirements-sidecar-xiaomi.txt .
+RUN pip install --no-cache-dir --prefer-binary -i "${PIP_INDEX_URL}" -r requirements-sidecar-xiaomi.txt
+
+COPY . /app
+
+EXPOSE 18197
+CMD ["python3", "xiaomi_sidecar.py"]

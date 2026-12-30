@@ -1,0 +1,33 @@
+services:
+  catq-sidecar-petkit:
+    image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-petkit:latest
+    container_name: catq-sidecar-petkit
+    profiles: ["petkit", "all"]
+    restart: unless-stopped
+    network_mode: "service:catq-core"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SIDECAR_HOST=127.0.0.1
+      - SIDECAR_PORT=18195
+
+  catq-sidecar-ezviz:
+    image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-ezviz:latest
+    container_name: catq-sidecar-ezviz
+    profiles: ["ezviz", "all"]
+    restart: unless-stopped
+    network_mode: "service:catq-core"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SIDECAR_HOST=127.0.0.1
+      - SIDECAR_PORT=18196
+
+  catq-sidecar-xiaomi:
+    image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-xiaomi:latest
+    container_name: catq-sidecar-xiaomi
+    profiles: ["xiaomi", "all"]
+    restart: unless-stopped
+    network_mode: "service:catq-core"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - SIDECAR_HOST=127.0.0.1
+      - SIDECAR_PORT=18197

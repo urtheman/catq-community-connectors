@@ -1,0 +1,58 @@
+{
+  "schema_version": "sidecar_manifest_v1",
+  "license": "MIT",
+  "disclaimer_zh": "以下连接器均为社区维护的独立 MIT 开源本地互操作组件（非设备品牌官方出品），仅运行于您的家庭设备本地内网，凭据不经过任何外部第三方服务器。",
+  "disclaimer_en": "These connectors are independent MIT open-source local interoperability sidecars unaffiliated with hardware vendors. Credentials stay strictly on your local LAN appliance.",
+  "connectors": [
+    {
+      "id": "petkit",
+      "name_zh": "小佩智能喂食器 / 猫厕所连接器",
+      "name_en": "PETKIT Feeder & Smart Litter Sidecar",
+      "port": 18195,
+      "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-petkit:latest",
+      "image_global": "ghcr.io/urtheman/sidecar-petkit:latest",
+      "traits": [
+        "exclusive_on_demand_stream",
+        "external_meal_weight_events",
+        "remote_feed_and_litter_actuators"
+      ],
+      "config_form_schema": [
+        {"key": "account", "label_zh": "共享副账号（手机号/邮箱）", "label_en": "Secondary Shared Account", "type": "text", "required": true},
+        {"key": "password", "label_zh": "副账号密码", "label_en": "Password", "type": "password", "required": true},
+        {"key": "region", "label_zh": "账号地区代码 (如 CN / US / DE)", "label_en": "Region Code (CN / US / DE / GB)", "type": "text", "default": "CN", "required": true}
+      ]
+    },
+    {
+      "id": "ezviz",
+      "name_zh": "萤石云台与状态辅助连接器",
+      "name_en": "EZVIZ PTZ & Switch Helper Sidecar",
+      "port": 18196,
+      "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-ezviz:latest",
+      "image_global": "ghcr.io/urtheman/sidecar-ezviz:latest",
+      "traits": [
+        "external_ptz_controller"
+      ],
+      "config_form_schema": [
+        {"key": "account", "label_zh": "萤石账号", "label_en": "EZVIZ Account", "type": "text", "required": true},
+        {"key": "password", "label_zh": "萤石密码", "label_en": "Password", "type": "password", "required": true},
+        {"key": "region_url", "label_zh": "区域网关", "label_en": "API Endpoint", "type": "text", "default": "open.ys7.com", "required": true}
+      ]
+    },
+    {
+      "id": "xiaomi",
+      "name_zh": "小米 / 米家本地设备连接器 (miIO/MIoT)",
+      "name_en": "Xiaomi / Mijia Local LAN Token Sidecar",
+      "port": 18197,
+      "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-xiaomi:latest",
+      "image_global": "ghcr.io/urtheman/sidecar-xiaomi:latest",
+      "traits": [
+        "local_lan_token_actuators"
+      ],
+      "config_form_schema": [
+        {"key": "lan_ip", "label_zh": "设备固定局域网 IP", "label_en": "Device Static LAN IP", "type": "text", "required": true},
+        {"key": "miio_token", "label_zh": "32 位本地 Token", "label_en": "32-char Local miIO Token", "type": "password", "required": true},
+        {"key": "model", "label_zh": "设备型号标识 (选填)", "label_en": "Device Model ID (Optional)", "type": "text", "required": false}
+      ]
+    }
+  ]
+}
