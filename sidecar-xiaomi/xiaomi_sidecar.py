@@ -7,15 +7,19 @@ third-party vendor protocol libraries while supporting local LAN meal/weight eve
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ipaddress
 import json
 import logging
 import os
 import re
 import signal
+import socket
+import struct
 import threading
 import time
 import urllib.parse
+from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
@@ -94,10 +98,145 @@ def validate_miio_lan_target(ip_raw: str, token_raw: str) -> tuple[str, str]:
     return ip_str, tok_str.lower()
 
 
-def _lazy_miio_device_factory(ip: str, token: str, model: str) -> Any:
-    from miio import Device  # Lazy import so python-miio is only loaded in sidecar runtime
+@dataclass
+class _MiioInfoResult:
+    raw: dict[str, Any]
 
-    return Device(ip=ip, token=token, model=model or None)
+
+def _pkcs7_pad_16(data: bytes) -> bytes:
+    pad_len = 16 - (len(data) % 16)
+    return data + bytes([pad_len]) * pad_len
+
+
+def _pkcs7_unpad_16(data: bytes) -> bytes:
+    if not data or (len(data) % 16) != 0:
+        raise ValueError("Invalid AES-128-CBC block length in miIO response")
+    pad_len = data[-1]
+    if pad_len < 1 or pad_len > 16 or data[-pad_len:] != bytes([pad_len]) * pad_len:
+        raise ValueError("Invalid PKCS#7 padding in miIO response")
+    return data[:-pad_len]
+
+
+class NativeMiioUdpDevice:
+    """Zero-C-compiler local LAN miIO v2 UDP client (`port 54321`, `AES-128-CBC` via `pycryptodome`)."""
+
+    MIIO_PORT = 54321
+    MIIO_MAGIC = 0x2131
+    HELLO_PACKET = b"\x21\x31\x00\x20" + (b"\xff" * 28)
+
+    def __init__(
+        self,
+        ip: str,
+        token: str,
+        model: str | None = None,
+        *,
+        port: int = MIIO_PORT,
+        timeout: float = 3.0,
+    ) -> None:
+        clean_ip, clean_tok = validate_miio_lan_target(ip, token)
+        self.ip = clean_ip
+        self.port = int(port)
+        self.model = str(model or "").strip()
+        self.timeout = float(timeout)
+        self._token_bytes = bytes.fromhex(clean_tok)
+        self._key = hashlib.md5(self._token_bytes).digest()
+        self._iv = hashlib.md5(self._key + self._token_bytes).digest()
+        self._device_id: int | None = None
+        self._base_stamp: int = 0
+        self._stamp_mono: float = 0.0
+        self._msg_id: int = int(time.time()) % 10_000 + 1
+        self._io_lock = threading.Lock()
+
+    def _aes_encrypt(self, plaintext: bytes) -> bytes:
+        from Crypto.Cipher import AES
+
+        return AES.new(self._key, AES.MODE_CBC, self._iv).encrypt(_pkcs7_pad_16(plaintext))
+
+    def _aes_decrypt(self, ciphertext: bytes) -> bytes:
+        from Crypto.Cipher import AES
+
+        return _pkcs7_unpad_16(AES.new(self._key, AES.MODE_CBC, self._iv).decrypt(ciphertext))
+
+    def handshake(self, sock: socket.socket | None = None) -> tuple[int, int]:
+        own_sock = sock is None
+        udp = sock or socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            udp.settimeout(self.timeout)
+            udp.sendto(self.HELLO_PACKET, (self.ip, self.port))
+            resp, _ = udp.recvfrom(4096)
+            if len(resp) < 32:
+                raise RuntimeError(f"Short miIO hello response ({len(resp)} bytes)")
+            magic, length, _unk, dev_id, stamp = struct.unpack(">HHIII", resp[:16])
+            if magic != self.MIIO_MAGIC or length < 32:
+                raise RuntimeError(f"Invalid miIO hello header magic=0x{magic:04x} len={length}")
+            self._device_id = dev_id
+            self._base_stamp = stamp
+            self._stamp_mono = time.monotonic()
+            return dev_id, stamp
+        finally:
+            if own_sock:
+                udp.close()
+
+    def send(self, method: str, params: Any = None) -> Any:
+        with self._io_lock:
+            last_exc: Exception | None = None
+            for attempt in range(2):
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+                    udp.settimeout(self.timeout)
+                    try:
+                        if (
+                            attempt > 0
+                            or self._device_id is None
+                            or (time.monotonic() - self._stamp_mono) > 60.0
+                        ):
+                            self.handshake(udp)
+                        assert self._device_id is not None
+                        self._msg_id = (self._msg_id % 999_999) + 1
+                        rpc_doc: dict[str, Any] = {
+                            "id": self._msg_id,
+                            "method": str(method),
+                            "params": [] if params is None else params,
+                        }
+                        raw_json = json.dumps(rpc_doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"\x00"
+                        cipher = self._aes_encrypt(raw_json)
+                        elapsed = max(0, int(time.monotonic() - self._stamp_mono)) + 1
+                        cur_stamp = (self._base_stamp + elapsed) & 0xFFFFFFFF
+                        pkt_len = 32 + len(cipher)
+                        hdr_prefix = struct.pack(">HHIII", self.MIIO_MAGIC, pkt_len, 0, self._device_id, cur_stamp)
+                        checksum = hashlib.md5(hdr_prefix + self._token_bytes + cipher).digest()
+                        udp.sendto(hdr_prefix + checksum + cipher, (self.ip, self.port))
+                        resp, _ = udp.recvfrom(65535)
+                        if len(resp) < 32:
+                            raise RuntimeError(f"Short miIO RPC response ({len(resp)} bytes)")
+                        magic, resp_len = struct.unpack(">HH", resp[:4])
+                        if magic != self.MIIO_MAGIC or resp_len < 32 or resp_len > len(resp):
+                            raise RuntimeError(f"Malformed miIO packet header magic=0x{magic:04x} len={resp_len}")
+                        resp_cipher = resp[32:resp_len]
+                        expected_md5 = hashlib.md5(resp[:16] + self._token_bytes + resp_cipher).digest()
+                        if resp[16:32] != expected_md5:
+                            raise RuntimeError("miIO response MD5 checksum mismatch (check 32-hex device token)")
+                        if not resp_cipher:
+                            return {}
+                        plain = self._aes_decrypt(resp_cipher).rstrip(b"\x00").strip()
+                        decoded = json.loads(plain.decode("utf-8"))
+                        if isinstance(decoded, dict) and decoded.get("error"):
+                            raise RuntimeError(f"miIO device returned error: {decoded['error']}")
+                        if isinstance(decoded, dict) and "result" in decoded:
+                            return decoded["result"]
+                        return decoded
+                    except Exception as exc:
+                        last_exc = exc
+                        self._device_id = None
+            assert last_exc is not None
+            raise last_exc
+
+    def info(self) -> _MiioInfoResult:
+        res = self.send("miIO.info", [])
+        return _MiioInfoResult(raw=res if isinstance(res, dict) else {})
+
+
+def _lazy_miio_device_factory(ip: str, token: str, model: str) -> Any:
+    return NativeMiioUdpDevice(ip=ip, token=token, model=model or None)
 
 
 class XiaomiMiioBridge:
@@ -264,8 +403,8 @@ def make_xiaomi_sidecar_handler(bridge: XiaomiMiioBridge) -> type[BaseHTTPReques
                 sec = body.get("secrets") if isinstance(body.get("secrets"), dict) else body
                 cfg = body.get("config") if isinstance(body.get("config"), dict) else body
                 if path in ("/v1/credentials", "/api/plugin/credentials"):
-                    ip = str(cfg.get("ip") or body.get("ip") or "").strip()
-                    tok = str(sec.get("token") or body.get("token") or "").strip()
+                    ip = str(cfg.get("ip") or cfg.get("lan_ip") or body.get("ip") or body.get("lan_ip") or "").strip()
+                    tok = str(sec.get("token") or sec.get("miio_token") or body.get("token") or body.get("miio_token") or "").strip()
                     model = str(cfg.get("model") or body.get("model") or "mmgg.feeder.petfeeder").strip()
                     if ip and tok:
                         bridge.configure_device(
@@ -281,8 +420,8 @@ def make_xiaomi_sidecar_handler(bridge: XiaomiMiioBridge) -> type[BaseHTTPReques
                     self._send_json(HTTPStatus.OK, {"ok": True, "bound": len(devs)})
                     return
                 if path in ("/v1/discover", "/api/plugin/discover"):
-                    ip = str(cfg.get("ip") or body.get("ip") or "").strip()
-                    tok = str(sec.get("token") or body.get("token") or "").strip()
+                    ip = str(cfg.get("ip") or cfg.get("lan_ip") or body.get("ip") or body.get("lan_ip") or "").strip()
+                    tok = str(sec.get("token") or sec.get("miio_token") or body.get("token") or body.get("miio_token") or "").strip()
                     model = str(cfg.get("model") or body.get("model") or "mmgg.feeder.petfeeder").strip()
                     name = str(body.get("name") or "").strip()
                     entry = bridge.configure_device("", ip=ip, token=tok, model=model, name=name)
@@ -321,8 +460,8 @@ def make_xiaomi_sidecar_handler(bridge: XiaomiMiioBridge) -> type[BaseHTTPReques
                     action = str(body.get("action") or "").strip()
                     params = body.get("params") if isinstance(body.get("params"), dict) else {}
                     meta = {
-                        "ip": cfg.get("ip") or body.get("ip"),
-                        "token": sec.get("token") or body.get("token"),
+                        "ip": cfg.get("ip") or cfg.get("lan_ip") or body.get("ip") or body.get("lan_ip"),
+                        "token": sec.get("token") or sec.get("miio_token") or body.get("token") or body.get("miio_token"),
                         "model": cfg.get("model") or body.get("model"),
                     }
                     res = bridge.execute_action(did, action, params, meta=meta)

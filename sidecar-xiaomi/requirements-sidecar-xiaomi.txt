@@ -1,1 +1,2 @@
-python-miio>=0.5.12
+pycryptodome>=3.20.0
+

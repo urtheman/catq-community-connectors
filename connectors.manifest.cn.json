@@ -8,7 +8,12 @@
       "id": "petkit",
       "name_zh": "小佩智能喂食器 / 猫厕所连接器",
       "name_en": "PETKIT Feeder & Smart Litter Sidecar",
+      "summary_zh": "支持带摄像头喂食器与智能猫厕所按需看护、远程加餐及称重同步（需用共享副账号）",
+      "summary_en": "On-demand feeder/litter camera stream, remote feeding & weight events (use secondary shared account)",
       "port": 18195,
+      "source_subdir": "sidecar-petkit",
+      "entry_script": "petkit_sidecar.py",
+      "wheel_packages": ["paho-mqtt", "sdp-transform", "websockets", "pypetkitapi"],
       "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-petkit:latest",
       "image_global": "ghcr.io/urtheman/sidecar-petkit:latest",
       "traits": [
@@ -26,7 +31,12 @@
       "id": "ezviz",
       "name_zh": "萤石云台与状态辅助连接器",
       "name_en": "EZVIZ PTZ & Switch Helper Sidecar",
+      "summary_zh": "补充萤石局域网摄像机的云台转动与状态开关控制（固定视角可直接走标准 RTSP 免装）",
+      "summary_en": "Adds PTZ motor & switch controls for EZVIZ LAN cameras (fixed RTSP needs no connector)",
       "port": 18196,
+      "source_subdir": "sidecar-ezviz",
+      "entry_script": "ezviz_sidecar.py",
+      "wheel_packages": ["paho-mqtt"],
       "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-ezviz:latest",
       "image_global": "ghcr.io/urtheman/sidecar-ezviz:latest",
       "traits": [
@@ -42,16 +52,21 @@
       "id": "xiaomi",
       "name_zh": "小米 / 米家本地设备连接器 (miIO/MIoT)",
       "name_en": "Xiaomi / Mijia Local LAN Token Sidecar",
+      "summary_zh": "局域网 miIO 本地定量出粮、余粮与智能插座联动（纯本地 UDP 54321 通信）",
+      "summary_en": "Local LAN miIO UDP 54321 smart feeder dispensing & telemetry via 32-hex token",
       "port": 18197,
+      "source_subdir": "sidecar-xiaomi",
+      "entry_script": "xiaomi_sidecar.py",
+      "wheel_packages": [],
       "image_cn": "ccr.ccs.tencentyun.com/catqos/sidecar-xiaomi:latest",
       "image_global": "ghcr.io/urtheman/sidecar-xiaomi:latest",
       "traits": [
         "local_lan_token_actuators"
       ],
       "config_form_schema": [
-        {"key": "lan_ip", "label_zh": "设备固定局域网 IP", "label_en": "Device Static LAN IP", "type": "text", "required": true},
-        {"key": "miio_token", "label_zh": "32 位本地 Token", "label_en": "32-char Local miIO Token", "type": "password", "required": true},
-        {"key": "model", "label_zh": "设备型号标识 (选填)", "label_en": "Device Model ID (Optional)", "type": "text", "required": false}
+        {"key": "ip", "label_zh": "设备固定局域网 IP", "label_en": "Device Static LAN IP", "type": "text", "required": true},
+        {"key": "token", "label_zh": "32 位本地 Token", "label_en": "32-char Local miIO Token", "type": "password", "required": true},
+        {"key": "model", "label_zh": "设备型号标识 (选填)", "label_en": "Device Model ID (Optional)", "type": "text", "default": "mmgg.feeder.petfeeder", "required": false}
       ]
     }
   ]

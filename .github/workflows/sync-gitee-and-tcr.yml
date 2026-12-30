@@ -4,10 +4,17 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore:
-      - "**.md"
-      - "compose.sidecars*.yaml"
+    paths:
+      - "sidecar-petkit/**"
+      - "sidecar-ezviz/**"
+      - "sidecar-xiaomi/**"
   workflow_dispatch:
+    inputs:
+      sync_tcr:
+        description: "Attempt cross-border skopeo mirror from GitHub Runner to Tencent Cloud TCR"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: connectors-ci-${{ github.ref }}
@@ -85,6 +92,7 @@ jobs:
           cache-from: type=registry,ref=ghcr.io/${{ steps.meta.outputs.lc }}/sidecar-${{ matrix.sidecar }}:latest
 
   mirror-tcr:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_tcr == true }}
     needs: build-and-push-images
     runs-on: ubuntu-latest
     timeout-minutes: 25
