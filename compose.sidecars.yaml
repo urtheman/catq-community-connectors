@@ -1,33 +1,40 @@
+# Global GHCR community sidecars override (pairs with main compose.yaml service `cathub`)
+# Example (enable PETKIT sidecar only):
+#   CATHUB_PLUGIN_SIDECARS=petkit=http://127.0.0.1:18195 \
+#     docker compose -f compose.yaml -f compose.sidecars.yaml --profile petkit up -d
 services:
   catq-sidecar-petkit:
     image: ${CATQ_REGISTRY:-ghcr.io/urtheman}/sidecar-petkit:latest
     container_name: catq-sidecar-petkit
     profiles: ["petkit", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-UTC}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18195
+      - PETKIT_SIDECAR_HOST=127.0.0.1
+      - PETKIT_SIDECAR_PORT=18195
 
   catq-sidecar-ezviz:
     image: ${CATQ_REGISTRY:-ghcr.io/urtheman}/sidecar-ezviz:latest
     container_name: catq-sidecar-ezviz
     profiles: ["ezviz", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-UTC}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18196
+      - EZVIZ_SIDECAR_HOST=127.0.0.1
+      - EZVIZ_SIDECAR_PORT=18196
 
   catq-sidecar-xiaomi:
     image: ${CATQ_REGISTRY:-ghcr.io/urtheman}/sidecar-xiaomi:latest
     container_name: catq-sidecar-xiaomi
     profiles: ["xiaomi", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-UTC}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18197
+      - XIAOMI_SIDECAR_HOST=127.0.0.1
+      - XIAOMI_SIDECAR_PORT=18197

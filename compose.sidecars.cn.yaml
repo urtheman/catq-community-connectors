@@ -1,33 +1,40 @@
+# 国内腾讯云 TCR 高速源社区连接器编排文件（配合主仓 compose.cn.yaml 使用）
+# 用法示例（仅启动小佩扩展）：
+#   CATHUB_PLUGIN_SIDECARS=petkit=http://127.0.0.1:18195 \
+#     docker compose -f compose.cn.yaml -f compose.sidecars.cn.yaml --profile petkit up -d
 services:
   catq-sidecar-petkit:
     image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-petkit:latest
     container_name: catq-sidecar-petkit
     profiles: ["petkit", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18195
+      - PETKIT_SIDECAR_HOST=127.0.0.1
+      - PETKIT_SIDECAR_PORT=18195
 
   catq-sidecar-ezviz:
     image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-ezviz:latest
     container_name: catq-sidecar-ezviz
     profiles: ["ezviz", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18196
+      - EZVIZ_SIDECAR_HOST=127.0.0.1
+      - EZVIZ_SIDECAR_PORT=18196
 
   catq-sidecar-xiaomi:
     image: ${CATQ_REGISTRY:-ccr.ccs.tencentyun.com/catqos}/sidecar-xiaomi:latest
     container_name: catq-sidecar-xiaomi
     profiles: ["xiaomi", "all"]
     restart: unless-stopped
-    network_mode: "service:catq-core"
+    mem_limit: 128m
+    network_mode: "service:${CATQ_CORE_SERVICE:-cathub}"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-      - SIDECAR_HOST=127.0.0.1
-      - SIDECAR_PORT=18197
+      - XIAOMI_SIDECAR_HOST=127.0.0.1
+      - XIAOMI_SIDECAR_PORT=18197
